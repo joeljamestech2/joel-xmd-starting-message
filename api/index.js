@@ -3,21 +3,27 @@ const { Storage } = require("megajs");
 const crypto = require("crypto");
 
 const CREATOR = "JOEL XMD";
-const MEGA_FILE = "sesssiondata.json";
-const TEMP_FILE = "sesssiondata-temp.json";
+
+// ======================================
+// MEGA CONFIGURATION
+// ======================================
 
 const MEGA_EMAIL = process.env.MEGA_EMAIL;
 const MEGA_PASSWORD = process.env.MEGA_PASSWORD;
 
-const ENCRYPTION_KEY = Buffer.from(
-    process.env.SESSION_ENCRYPTION_KEY || "",
-    "base64"
-);
+const MEGA_FILE = "sesssiondata.json";
+const TEMP_FILE = "sesssiondata-temp.json";
 
-const ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+// Automatically derive encryption key
+const ENCRYPTION_KEY = crypto
+    .createHash("sha256")
+    .update(MEGA_EMAIL + ":" + MEGA_PASSWORD)
+    .digest();
+
+const ID_CHARS = "abcdefghjklmnopqrstuvwxyz";
 
 // ======================================
-// ENCRYPTION
+// ENCRYPT SESSION
 // ======================================
 
 function encryptSession(session) {
@@ -42,7 +48,7 @@ function encryptSession(session) {
 }
 
 // ======================================
-// DECRYPTION
+// DECRYPT SESSION
 // ======================================
 
 function decryptSession(data) {
@@ -65,7 +71,7 @@ function decryptSession(data) {
 }
 
 // ======================================
-// GENERATE SESSION ID
+// GENERATE ID
 // ======================================
 
 function generateID() {
@@ -89,12 +95,6 @@ async function connectMega() {
         throw new Error("MEGA configuration missing.");
     }
 
-    if (ENCRYPTION_KEY.length !== 32) {
-        throw new Error(
-            "Invalid SESSION_ENCRYPTION_KEY."
-        );
-    }
-
     return await new Storage({
         email: MEGA_EMAIL,
         password: MEGA_PASSWORD,
@@ -104,7 +104,7 @@ async function connectMega() {
 }
 
 // ======================================
-// FIND MEGA FILE
+// FIND FILE
 // ======================================
 
 function findFile(storage, filename) {
@@ -190,7 +190,7 @@ function sendError(res, error) {
 }
 
 // ======================================
-// MAIN API HANDLER
+// MAIN HANDLER
 // ======================================
 
 module.exports = async (req, res) => {
@@ -282,12 +282,12 @@ module.exports = async (req, res) => {
             // Encrypt session
             const encrypted = encryptSession(session);
 
-            // Save session
             database[id] = {
                 ...encrypted,
                 createdAt: new Date().toISOString()
             };
 
+            // Save to MEGA
             await writeDatabase(storage, database);
 
             return res.status(200).json({
@@ -361,7 +361,6 @@ module.exports = async (req, res) => {
                 });
             }
 
-            // Decrypt session
             const session = decryptSession(record);
 
             return res.status(200).json({
