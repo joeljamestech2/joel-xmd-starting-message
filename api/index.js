@@ -6,39 +6,15 @@ const CREATOR = "JOEL XMD";
 const MEGA_FILE = "sesssiondata.json";
 const TEMP_FILE = "sesssiondata-temp.json";
 
-// ======================================
-// CONFIGURATION
-// ======================================
-
 const MEGA_EMAIL = process.env.MEGA_EMAIL;
 const MEGA_PASSWORD = process.env.MEGA_PASSWORD;
-const API_TOKEN = process.env.API_TOKEN;
 
 const ENCRYPTION_KEY = Buffer.from(
     process.env.SESSION_ENCRYPTION_KEY || "",
     "base64"
 );
 
-const ID_LENGTH = 4;
-const ID_CHARS = "abcdefghijklmnopqrstuvwxyz";
-
-// ======================================
-// AUTHENTICATION
-// ======================================
-
-function authenticate(req) {
-    const auth = req.headers.authorization || "";
-
-    if (!API_TOKEN || !auth.startsWith("Bearer ")) {
-        return false;
-    }
-
-    const supplied = Buffer.from(auth.slice(7));
-    const expected = Buffer.from(API_TOKEN);
-
-    return supplied.length === expected.length &&
-        crypto.timingSafeEqual(supplied, expected);
-}
+const ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 // ======================================
 // ENCRYPTION
@@ -89,13 +65,13 @@ function decryptSession(data) {
 }
 
 // ======================================
-// GENERATE ID
+// GENERATE SESSION ID
 // ======================================
 
 function generateID() {
     let id = "";
 
-    for (let i = 0; i < ID_LENGTH; i++) {
+    for (let i = 0; i < 4; i++) {
         id += ID_CHARS[
             crypto.randomInt(0, ID_CHARS.length)
         ];
@@ -115,7 +91,7 @@ async function connectMega() {
 
     if (ENCRYPTION_KEY.length !== 32) {
         throw new Error(
-            "SESSION_ENCRYPTION_KEY must decode to 32 bytes."
+            "Invalid SESSION_ENCRYPTION_KEY."
         );
     }
 
@@ -128,7 +104,7 @@ async function connectMega() {
 }
 
 // ======================================
-// FIND FILE
+// FIND MEGA FILE
 // ======================================
 
 function findFile(storage, filename) {
@@ -203,7 +179,7 @@ async function writeDatabase(storage, database) {
 // ======================================
 
 function sendError(res, error) {
-    console.error("JOEL XMD API:", error);
+    console.error("JOEL XMD API ERROR:", error);
 
     return res.status(500).json({
         status: false,
@@ -214,7 +190,7 @@ function sendError(res, error) {
 }
 
 // ======================================
-// MAIN HANDLER
+// MAIN API HANDLER
 // ======================================
 
 module.exports = async (req, res) => {
@@ -238,6 +214,7 @@ module.exports = async (req, res) => {
             name: "JOEL XMD SESSION UPLOAD API",
             storage: "MEGA Cloud Storage",
             encryption: "AES-256-GCM",
+
             endpoints: {
                 upload: {
                     method: "POST",
@@ -246,24 +223,12 @@ module.exports = async (req, res) => {
                         session: "YOUR_SESSION_STRING"
                     }
                 },
+
                 retrieve: {
                     method: "GET",
                     url: "/api/ABCD@joelxmdbot.com"
                 }
             }
-        });
-    }
-
-    // ==================================
-    // AUTHENTICATION
-    // ==================================
-
-    if (!authenticate(req)) {
-        return res.status(401).json({
-            status: false,
-            statusCode: 401,
-            creator: CREATOR,
-            message: "Unauthorized. Invalid API token."
         });
     }
 
@@ -317,7 +282,7 @@ module.exports = async (req, res) => {
             // Encrypt session
             const encrypted = encryptSession(session);
 
-            // Save record
+            // Save session
             database[id] = {
                 ...encrypted,
                 createdAt: new Date().toISOString()
@@ -349,14 +314,22 @@ module.exports = async (req, res) => {
 
     if (
         method === "GET" &&
-        (
-            pathname.startsWith("/api/") ||
-            pathname !== "/"
-        )
+        pathname.startsWith("/api/")
     ) {
-        const idCode = decodeURIComponent(
-            pathname.replace(/^\/api\//, "").replace(/^\//, "")
-        );
+        let idCode;
+
+        try {
+            idCode = decodeURIComponent(
+                pathname.slice(5)
+            );
+        } catch {
+            return res.status(400).json({
+                status: false,
+                statusCode: 400,
+                creator: CREATOR,
+                message: "Invalid session ID."
+            });
+        }
 
         const id = idCode
             .replace(/@joelxmdbot\.com$/i, "")
@@ -377,7 +350,6 @@ module.exports = async (req, res) => {
             storage = await connectMega();
 
             const database = await readDatabase(storage);
-
             const record = database[id];
 
             if (!record) {
@@ -389,7 +361,7 @@ module.exports = async (req, res) => {
                 });
             }
 
-            // Decrypt original session
+            // Decrypt session
             const session = decryptSession(record);
 
             return res.status(200).json({
@@ -418,6 +390,7 @@ module.exports = async (req, res) => {
         status: false,
         statusCode: 404,
         creator: CREATOR,
-        message: "Endpoint not found."
+        message: "API endpoint not found.",
+        path: pathname
     });
 };
